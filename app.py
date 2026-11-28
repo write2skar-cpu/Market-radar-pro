@@ -379,3 +379,20 @@ enable_analysis = st.toggle(
 if enable_analysis:
     from technical_analysis import render_technical_analysis
     render_technical_analysis()
+
+
+# Multi-Timeframe Market Scanner Integration
+
+st.divider()
+
+st.header("Market Intelligence Scanner")
+
+enable_scanner = st.toggle(
+    "Activate Multi-Timeframe Market Scanner",
+    value=False,
+    key="enable_market_scanner"
+)
+
+if enable_scanner:
+    from market_scanner import render_market_scanner
+    render_market_scanner()
