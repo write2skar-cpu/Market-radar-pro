@@ -182,3 +182,25 @@ def market_trend(df):
         return "BEARISH"
 
     return "MIXED / SIDEWAYS"
+
+
+volume = df["Volume"].where(
+                df["Volume"] > 0, 0
+            ).fillna(0)
+
+            session = df.index.normalize()
+
+            cumulative_pv = (
+                typical_price * volume
+            ).groupby(session).cumsum()
+
+            cumulative_volume = (
+                volume.groupby(session).cumsum()
+            )
+
+            df["VWAP"] = (
+                cumulative_pv
+                / cumulative_volume.replace(0, np.nan)
+            )
+
+    return df
