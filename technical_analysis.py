@@ -35,7 +35,8 @@ def render_technical_analysis():
             "1 Hour",
             "Daily",
             "Weekly"
-        ]
+        ],
+        index=3
     )
 
     settings = {
@@ -53,7 +54,6 @@ def render_technical_analysis():
         st.rerun()
 
     with st.spinner("Fetching market data..."):
-
         df = get_market_data(
             SYMBOLS[instrument],
             period,
@@ -68,9 +68,7 @@ def render_technical_analysis():
         return
 
     df = calculate_indicators(df)
-
     latest = df.iloc[-1]
-
     trend = market_trend(df)
 
     st.caption(
@@ -116,7 +114,7 @@ def render_technical_analysis():
     else:
         st.warning(trend)
 
-        overlays = st.multiselect(
+    overlays = st.multiselect(
         "Chart Indicators",
         [
             "EMA 9",
@@ -127,7 +125,11 @@ def render_technical_analysis():
             "Supertrend",
             "VWAP"
         ],
-        default=["EMA 20", "EMA 50", "Supertrend"]
+        default=[
+            "EMA 20",
+            "EMA 50",
+            "Supertrend"
+        ]
     )
 
     chart = make_subplots(
@@ -166,9 +168,7 @@ def render_technical_analysis():
     }
 
     for n in [9, 20, 50, 200]:
-
         if f"EMA {n}" in overlays:
-
             chart.add_trace(
                 go.Scatter(
                     x=df.index,
@@ -182,27 +182,74 @@ def render_technical_analysis():
                 row=1,
                 col=1
             )
- line=dict(color=color, width=2),
+
+    # Supertrend
+
+    if "Supertrend" in overlays:
+
+        if {
+            "Supertrend",
+            "Supertrend_Direction"
+        }.issubset(df.columns):
+
+            for direction, color, label in [
+                (1, "#22C55E", "Supertrend Bullish"),
+                (-1, "#EF4444", "Supertrend Bearish")
+            ]:
+
+                chart.add_trace(
+                    go.Scatter(
+                        x=df.index,
+                        y=df["Supertrend"].where(
+                            df["Supertrend_Direction"]
+                            == direction
+                        ),
+                        name=label,
+                        line=dict(
+                            color=color,
+                            width=2
+                        ),
+                        connectgaps=False
+                    ),
+                    row=1,
+                    col=1
+                )
+
+        else:
+            st.info("Supertrend data unavailable.")
+
+    # VWAP
+
+    if "VWAP" in overlays:
+
+        if (
+            "VWAP" in df.columns
+            and df["VWAP"].notna().any()
+        ):
+
+            chart.add_trace(
+                go.Scatter(
+                    x=df.index,
+                    y=df["VWAP"],
+                    name="VWAP",
+                    line=dict(
+                        color="#F472B6",
+                        width=2
+                    ),
                     connectgaps=False
                 ),
                 row=1,
                 col=1
             )
 
-    if "VWAP" in overlays:
-        if df["VWAP"].notna().any():
-            chart.add_trace(
-                go.Scatter(
-                    x=df.index,
-                    y=df["VWAP"],
-                    name="VWAP",
-                    line=dict(color="#F472B6", width=2)
-                ),
-                row=1,
-                col=1
-            )
         else:
-            st.info("VWAP unavailable for this instrument or timeframe.")
+            st.info(
+                "VWAP unavailable for this "
+                "instrument or timeframe."
+            )
+
+    # Bollinger Bands
+
     if "Bollinger Bands" in overlays:
 
         for band in ["BB_Upper", "BB_Lower"]:
@@ -220,6 +267,8 @@ def render_technical_analysis():
                 row=1,
                 col=1
             )
+
+    # RSI Chart
 
     chart.add_trace(
         go.Scatter(
@@ -253,6 +302,8 @@ def render_technical_analysis():
         row=2,
         col=1
     )
+
+    # MACD Chart
 
     chart.add_trace(
         go.Scatter(
@@ -295,15 +346,25 @@ def render_technical_analysis():
         height=800,
         paper_bgcolor="#0B1220",
         plot_bgcolor="#142033",
-        xaxis_rangeslider_visible=False,
         hovermode="x unified",
-        margin=dict(l=10, r=10, t=40, b=10)
+        margin=dict(
+            l=10,
+            r=10,
+            t=40,
+            b=10
+        )
+    )
+
+    chart.update_xaxes(
+        rangeslider_visible=False
     )
 
     st.plotly_chart(
         chart,
         use_container_width=True
     )
+
+    # Technical Levels
 
     st.subheader("Technical Levels")
 
@@ -324,34 +385,82 @@ def render_technical_analysis():
         fmt(latest["EMA_200"])
     )
 
+    # Advanced Indicator Status
+
+    st.subheader("Advanced Indicator Status")
+
+    p, q, r = st.columns(3)
+
+    direction = latest.get(
+        "Supertrend_Direction",
+        float("nan")
+    )
+
+    if direction == 1:
+        supertrend_status = "BULLISH"
+    elif direction == -1:
+        supertrend_status = "BEARISH"
+    else:
+        supertrend_status = "N/A"
+
+    p.metric(
+        "Supertrend Direction",
+        supertrend_status
+    )
+
+    q.metric(
+        "Supertrend Level",
+        fmt(
+            latest.get(
+                "Supertrend",
+                float("nan")
+            )
+        )
+    )
+
+    r.metric(
+        "VWAP",
+        fmt(
+            latest.get(
+                "VWAP",
+                float("nan")
+            )
+        )
+    )
+
+    # Indicator Summary
+
     st.subheader("Indicator Summary")
 
-    summary = pd.DataFrame({
-        "Indicator": [
-            "EMA 9",
-            "EMA 20",
-            "EMA 50",
-            "EMA 200",
-            "RSI",
-            "MACD",
-            "MACD Signal",
-            "ATR",
-            "Bollinger Upper",
-            "Bollinger Lower"
-        ],
-        "Value": [
-            fmt(latest["EMA_9"]),
-            fmt(latest["EMA_20"]),
-            fmt(latest["EMA_50"]),
-            fmt(latest["EMA_200"]),
-            fmt(latest["RSI"]),
-            fmt(latest["MACD"]),
-            fmt(latest["MACD_Signal"]),
-            fmt(latest["ATR"]),
-            fmt(latest["BB_Upper"]),
-            fmt(latest["BB_Lower"])
-        ]
-    })
+    indicators = {
+        "EMA 9": "EMA_9",
+        "EMA 20": "EMA_20",
+        "EMA 50": "EMA_50",
+        "EMA 200": "EMA_200",
+        "RSI": "RSI",
+        "MACD": "MACD",
+        "MACD Signal": "MACD_Signal",
+        "ATR": "ATR",
+        "Bollinger Upper": "BB_Upper",
+        "Bollinger Lower": "BB_Lower",
+        "Supertrend": "Supertrend",
+        "VWAP": "VWAP",
+        "Support": "Support",
+        "Resistance": "Resistance"
+    }
+
+    summary = pd.DataFrame([
+        {
+            "Indicator": name,
+            "Value": fmt(
+                latest.get(
+                    column,
+                    float("nan")
+                )
+            )
+        }
+        for name, column in indicators.items()
+    ])
 
     st.dataframe(
         summary,
@@ -362,7 +471,9 @@ def render_technical_analysis():
     with st.expander("Historical Market Data"):
 
         st.dataframe(
-            df.tail(100).sort_index(ascending=False),
+            df.tail(100).sort_index(
+                ascending=False
+            ),
             use_container_width=True
         )
 
