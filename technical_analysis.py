@@ -116,16 +116,18 @@ def render_technical_analysis():
     else:
         st.warning(trend)
 
-    overlays = st.multiselect(
+        overlays = st.multiselect(
         "Chart Indicators",
         [
             "EMA 9",
             "EMA 20",
             "EMA 50",
             "EMA 200",
-            "Bollinger Bands"
+            "Bollinger Bands",
+            "Supertrend",
+            "VWAP"
         ],
-        default=["EMA 20", "EMA 50"]
+        default=["EMA 20", "EMA 50", "Supertrend"]
     )
 
     chart = make_subplots(
@@ -180,7 +182,27 @@ def render_technical_analysis():
                 row=1,
                 col=1
             )
+ line=dict(color=color, width=2),
+                    connectgaps=False
+                ),
+                row=1,
+                col=1
+            )
 
+    if "VWAP" in overlays:
+        if df["VWAP"].notna().any():
+            chart.add_trace(
+                go.Scatter(
+                    x=df.index,
+                    y=df["VWAP"],
+                    name="VWAP",
+                    line=dict(color="#F472B6", width=2)
+                ),
+                row=1,
+                col=1
+            )
+        else:
+            st.info("VWAP unavailable for this instrument or timeframe.")
     if "Bollinger Bands" in overlays:
 
         for band in ["BB_Upper", "BB_Lower"]:
