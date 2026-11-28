@@ -363,3 +363,19 @@ st.caption(
     "Personal Trading Intelligence Dashboard | "
     "Demo Edition"
 )
+
+
+# Market Radar Pro V3.0 Integration
+
+st.divider()
+
+st.header("Market Radar Pro V3.0")
+
+enable_analysis = st.toggle(
+    "Activate Technical Intelligence Terminal",
+    value=False
+)
+
+if enable_analysis:
+    from technical_analysis import render_technical_analysis
+    render_technical_analysis()
