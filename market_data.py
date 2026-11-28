@@ -47,6 +47,9 @@ def get_market_data(symbol, period="1y", interval="1d"):
             subset=["Open", "High", "Low", "Close"]
         )
 
+        df = df.sort_index()
+        df = df.loc[~df.index.duplicated(keep="last")]
+
         return df
 
     except Exception:
@@ -61,7 +64,7 @@ def calculate_indicators(df):
 
     close = df["Close"]
 
-    # Exponential Moving Averages
+    # EMA
     for period in [9, 20, 50, 200]:
         df[f"EMA_{period}"] = close.ewm(
             span=period,
@@ -71,7 +74,6 @@ def calculate_indicators(df):
 
     # RSI
     delta = close.diff()
-
     gain = delta.clip(lower=0)
     loss = -delta.clip(upper=0)
 
@@ -143,10 +145,131 @@ def calculate_indicators(df):
     df["BB_Upper"] = df["BB_Middle"] + 2 * std
     df["BB_Lower"] = df["BB_Middle"] - 2 * std
 
-    # Historical support and resistance
-    df["Support"] = df["Low"].shift(1).rolling(20).min()
+    # Support and Resistance
+    df["Support"] = (
+        df["Low"].shift(1).rolling(20).min()
+    )
 
-    df["Resistance"] = df["High"].shift(1).rolling(20).max()
+    df["Resistance"] = (
+        df["High"].shift(1).rolling(20).max()
+    )
+
+    return calculate_advanced_indicators(df)
+
+
+def calculate_advanced_indicators(df):
+    df = df.copy()
+
+    if df.empty:
+        return df
+
+    # Supertrend
+    period = 10
+    multiplier = 3.0
+
+    previous_close = df["Close"].shift(1)
+
+    tr = pd.concat([
+        df["High"] - df["Low"],
+        (df["High"] - previous_close).abs(),
+        (df["Low"] - previous_close).abs()
+    ], axis=1).max(axis=1)
+
+    atr = tr.ewm(
+        alpha=1/period,
+        adjust=False,
+        min_periods=period
+    ).mean()
+
+    hl2 = (df["High"] + df["Low"]) / 2
+
+    upper = (
+        hl2 + multiplier * atr
+    ).to_numpy(copy=True)
+
+    lower = (
+        hl2 - multiplier * atr
+    ).to_numpy(copy=True)
+
+    close = df["Close"].to_numpy()
+
+    trend = np.full(len(df), np.nan)
+    supertrend = np.full(len(df), np.nan)
+
+    for i in range(1, len(df)):
+
+        if np.isnan(upper[i]):
+            continue
+
+        if np.isnan(trend[i - 1]):
+            trend[i] = -1
+            supertrend[i] = upper[i]
+            continue
+
+        if not (
+            upper[i] < upper[i - 1]
+            or close[i - 1] > upper[i - 1]
+        ):
+            upper[i] = upper[i - 1]
+
+        if not (
+            lower[i] > lower[i - 1]
+            or close[i - 1] < lower[i - 1]
+        ):
+            lower[i] = lower[i - 1]
+
+        if trend[i - 1] == -1:
+            trend[i] = (
+                1 if close[i] > upper[i] else -1
+            )
+        else:
+            trend[i] = (
+                -1 if close[i] < lower[i] else 1
+            )
+
+        supertrend[i] = (
+            lower[i] if trend[i] == 1 else upper[i]
+        )
+
+    df["Supertrend"] = supertrend
+    df["Supertrend_Direction"] = trend
+
+    # Session VWAP
+    df["VWAP"] = np.nan
+
+    if (
+        "Volume" in df.columns
+        and isinstance(df.index, pd.DatetimeIndex)
+        and len(df) > 1
+    ):
+        spacing = df.index.to_series().diff().median()
+
+        if spacing < pd.Timedelta(days=1):
+
+            typical_price = (
+                df["High"]
+                + df["Low"]
+                + df["Close"]
+            ) / 3
+
+            volume = df["Volume"].clip(
+                lower=0
+            ).fillna(0)
+
+            session = df.index.normalize()
+
+            cumulative_pv = (
+                typical_price * volume
+            ).groupby(session).cumsum()
+
+            cumulative_volume = (
+                volume.groupby(session).cumsum()
+            )
+
+            df["VWAP"] = (
+                cumulative_pv
+                / cumulative_volume.replace(0, np.nan)
+            )
 
     return df
 
@@ -158,8 +281,11 @@ def market_trend(df):
     latest = df.iloc[-1]
 
     required = [
-        "EMA_20", "EMA_50", "RSI",
-        "MACD", "MACD_Signal"
+        "EMA_20",
+        "EMA_50",
+        "RSI",
+        "MACD",
+        "MACD_Signal"
     ]
 
     if latest[required].isna().any():
@@ -182,25 +308,3 @@ def market_trend(df):
         return "BEARISH"
 
     return "MIXED / SIDEWAYS"
-
-
-volume = df["Volume"].where(
-                df["Volume"] > 0, 0
-            ).fillna(0)
-
-            session = df.index.normalize()
-
-            cumulative_pv = (
-                typical_price * volume
-            ).groupby(session).cumsum()
-
-            cumulative_volume = (
-                volume.groupby(session).cumsum()
-            )
-
-            df["VWAP"] = (
-                cumulative_pv
-                / cumulative_volume.replace(0, np.nan)
-            )
-
-    return df
